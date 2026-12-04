@@ -51,6 +51,14 @@ const proformaSchema = new Schema<IProforma>(
             trim: true,
             default: null,
         },
+        convertedOrderId: {
+            type: String,
+            default: null,
+        },
+        convertedAt: {
+            type: Date,
+            default: null,
+        },
         organizationId: {
             type: String,
             required: [true, 'Organization ID is required'],
