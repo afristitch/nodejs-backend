@@ -30,7 +30,15 @@ export const createOrder = async (req: AuthRequest, res: Response, next: NextFun
         );
 
         successResponse(res, order, 'Order created successfully', 201);
-    } catch (error) {
+    } catch (error: any) {
+        if (error.message === 'Pro forma not found') {
+            errorResponse(res, error.message, 404);
+            return;
+        }
+        if (error.message?.includes('already been converted')) {
+            errorResponse(res, error.message, 409);
+            return;
+        }
         next(error);
     }
 };
@@ -150,12 +158,14 @@ export const recordPayment = async (req: AuthRequest, res: Response, next: NextF
     try {
         const organizationId = req.organizationId as string;
         const id = req.params.id as string;
-        const { amount } = req.body;
+        const { amount, method, reference, note, paidAt } = req.body;
 
         const order = await orderService.recordPayment(
             id,
             organizationId,
-            amount
+            Number(amount),
+            { method, reference, note, paidAt },
+            req.user?._id as string
         );
 
         successResponse(res, order, 'Payment recorded successfully');
@@ -164,8 +174,30 @@ export const recordPayment = async (req: AuthRequest, res: Response, next: NextF
             errorResponse(res, 'Order not found', 404);
             return;
         }
-        if (error.message.includes('exceeds')) {
+        if (error.message.includes('exceeds') || error.message.includes('greater than zero')) {
             errorResponse(res, error.message, 400);
+            return;
+        }
+        next(error);
+    }
+};
+
+/**
+ * Delete a recorded payment
+ * DELETE /api/v1/orders/:id/payments/:paymentId
+ */
+export const deletePayment = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const organizationId = req.organizationId as string;
+        const id = req.params.id as string;
+        const paymentId = req.params.paymentId as string;
+
+        const order = await orderService.deletePayment(id, organizationId, paymentId);
+
+        successResponse(res, order, 'Payment removed successfully');
+    } catch (error: any) {
+        if (error.message === 'Order not found' || error.message === 'Payment not found') {
+            errorResponse(res, error.message, 404);
             return;
         }
         next(error);

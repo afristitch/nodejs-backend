@@ -29,6 +29,27 @@ export enum PaymentStatus {
     PAID = 'paid',
 }
 
+export enum PaymentMethod {
+    CASH = 'cash',
+    MOBILE_MONEY = 'mobile_money',
+    BANK_TRANSFER = 'bank_transfer',
+    CARD = 'card',
+    OTHER = 'other',
+}
+
+/**
+ * A single payment received against an order
+ */
+export interface IOrderPayment {
+    _id: string; // UUID
+    amount: number;
+    method: PaymentMethod;
+    reference?: string;
+    note?: string;
+    paidAt: Date;
+    recordedBy?: string; // UUID
+}
+
 /**
  * Subscription Plan
  */
@@ -253,6 +274,8 @@ export interface IOrder {
     assignedToId?: string;
     amount: number;
     amountPaid: number;
+    payments?: IOrderPayment[];
+    proformaId?: string; // UUID of the pro forma this order was created from
     balance: number; // Virtual field
     paymentStatus: PaymentStatus;
     dueDate?: Date;
@@ -288,6 +311,8 @@ export interface IProforma {
     items: IQuoteItem[];
     subtotal: number;
     notes?: string;
+    convertedOrderId?: string | null; // UUID of the order this quote became
+    convertedAt?: Date | null;
     organizationId: string; // UUID
     createdBy: string; // UUID
     createdAt: Date;

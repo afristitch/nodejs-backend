@@ -1,6 +1,14 @@
 import Order from '../models/Order';
 import Client from '../models/Client';
-import { IOrder, PaginationOptions } from '../types';
+import Proforma from '../models/Proforma';
+import { IOrder, PaginationOptions, PaymentMethod } from '../types';
+
+export interface PaymentDetails {
+    method?: PaymentMethod;
+    reference?: string;
+    note?: string;
+    paidAt?: Date | string;
+}
 
 /**
  * Order Service
@@ -26,14 +34,56 @@ export const createOrder = async (
         }
     }
 
+    const { paymentMethod, paymentReference, payments: _ignored, proformaId, ...rest } = orderData || {};
+
+    // Converting a pro forma: make sure it belongs to this org and hasn't been used
+    if (proformaId) {
+        const proforma = await Proforma.findOne({ _id: proformaId, organizationId });
+        if (!proforma) {
+            throw new Error('Pro forma not found');
+        }
+        if (proforma.convertedOrderId) {
+            throw new Error('This pro forma has already been converted to an order');
+        }
+    }
+
     const order = new Order({
-        ...orderData,
+        ...rest,
         orderNumber,
         organizationId,
         createdBy: userId,
     });
 
+    // Log any deposit taken at creation as the first payment in the ledger
+    const deposit = Number(rest.amountPaid) || 0;
+    if (deposit > 0) {
+        order.payments = [
+            {
+                amount: deposit,
+                method: paymentMethod || PaymentMethod.OTHER,
+                reference: paymentReference || undefined,
+                note: 'Deposit at order creation',
+                paidAt: new Date(),
+                recordedBy: userId,
+            } as any,
+        ];
+    }
+
+    if (proformaId) order.proformaId = proformaId;
+
     await order.save();
+
+    if (proformaId) {
+        // Claim the pro forma atomically so two concurrent conversions can't both succeed
+        const claimed = await Proforma.updateOne(
+            { _id: proformaId, organizationId, convertedOrderId: null },
+            { $set: { convertedOrderId: order._id, convertedAt: new Date() } }
+        );
+        if (claimed.modifiedCount === 0) {
+            await Order.deleteOne({ _id: order._id });
+            throw new Error('This pro forma has already been converted to an order');
+        }
+    }
 
     return order;
 };
@@ -135,15 +185,19 @@ export const updateOrder = async (
     const query: any = { _id: id };
     if (organizationId) query.organizationId = organizationId;
 
-    const order = await Order.findOneAndUpdate(
-        query,
-        { $set: updateData },
-        { new: true, runValidators: true }
-    );
+    // The payment ledger is only changed through recordPayment / deletePayment
+    const { payments: _payments, paymentMethod: _m, paymentReference: _r, ...safeUpdate } = updateData || {};
+
+    const order = await Order.findOne(query);
 
     if (!order) {
         throw new Error('Order not found');
     }
+
+    // save() (rather than findOneAndUpdate) so the pre-save hook keeps
+    // paymentStatus in step with amount / amountPaid
+    order.set(safeUpdate);
+    await order.save();
 
     return order;
 };
@@ -191,7 +245,9 @@ export const updateOrderStatus = async (
 export const recordPayment = async (
     id: string,
     organizationId: string | undefined,
-    amount: number
+    amount: number,
+    details: PaymentDetails = {},
+    userId?: string
 ): Promise<IOrder> => {
     const query: any = { _id: id };
     if (organizationId) query.organizationId = organizationId;
@@ -202,12 +258,25 @@ export const recordPayment = async (
         throw new Error('Order not found');
     }
 
-    // Check if payment exceeds total
-    if (order.amountPaid + amount > order.amount) {
+    if (!(amount > 0)) {
+        throw new Error('Payment amount must be greater than zero');
+    }
+
+    // Check if payment exceeds total (small epsilon for float rounding)
+    if (order.amountPaid + amount > order.amount + 0.001) {
         throw new Error('Payment amount exceeds total order amount');
     }
 
     order.amountPaid += amount;
+    order.payments = order.payments || [];
+    order.payments.push({
+        amount,
+        method: details.method || PaymentMethod.OTHER,
+        reference: details.reference?.trim() || undefined,
+        note: details.note?.trim() || undefined,
+        paidAt: details.paidAt ? new Date(details.paidAt) : new Date(),
+        recordedBy: userId,
+    } as any);
     await order.save();
 
     // Trigger notification
@@ -227,6 +296,35 @@ export const recordPayment = async (
 };
 
 /**
+ * Remove a recorded payment (e.g. entered by mistake)
+ */
+export const deletePayment = async (
+    id: string,
+    organizationId: string | undefined,
+    paymentId: string
+): Promise<IOrder> => {
+    const query: any = { _id: id };
+    if (organizationId) query.organizationId = organizationId;
+
+    const order = await Order.findOne(query);
+
+    if (!order) {
+        throw new Error('Order not found');
+    }
+
+    const payment = (order.payments || []).find((p: any) => p._id === paymentId);
+    if (!payment) {
+        throw new Error('Payment not found');
+    }
+
+    order.payments = (order.payments || []).filter((p: any) => p._id !== paymentId);
+    order.amountPaid = Math.max(0, order.amountPaid - payment.amount);
+    await order.save();
+
+    return order;
+};
+
+/**
  * Delete order
  */
 export const deleteOrder = async (id: string, organizationId: string | undefined): Promise<boolean> => {
@@ -238,6 +336,12 @@ export const deleteOrder = async (id: string, organizationId: string | undefined
     if (result.deletedCount === 0) {
         throw new Error('Order not found');
     }
+
+    // If this order came from a pro forma, release it so it can be converted again
+    await Proforma.updateOne(
+        { convertedOrderId: id },
+        { $set: { convertedOrderId: null, convertedAt: null } }
+    );
 
     return true;
 };
@@ -325,6 +429,7 @@ const orderService = {
     updateOrder,
     updateOrderStatus,
     recordPayment,
+    deletePayment,
     deleteOrder,
     getFinancialSummary,
     getMonthlyRevenueStats,

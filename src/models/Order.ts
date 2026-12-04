@@ -1,6 +1,23 @@
 import mongoose, { Schema } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
-import { IOrder, OrderStatus, PaymentStatus } from '../types';
+import { IOrder, OrderStatus, PaymentMethod, PaymentStatus } from '../types';
+
+const paymentSchema = new Schema(
+    {
+        _id: { type: String, default: () => uuidv4() },
+        amount: { type: Number, required: true, min: [0.01, 'Payment must be greater than zero'] },
+        method: {
+            type: String,
+            enum: Object.values(PaymentMethod),
+            default: PaymentMethod.OTHER,
+        },
+        reference: { type: String, trim: true, default: null },
+        note: { type: String, trim: true, maxlength: 500, default: null },
+        paidAt: { type: Date, default: () => new Date() },
+        recordedBy: { type: String, default: null },
+    },
+    { _id: false }
+);
 
 /**
  * Order Schema
@@ -70,6 +87,13 @@ const orderSchema = new Schema<IOrder>(
             default: 0,
             min: [0, 'Amount paid cannot be negative'],
         },
+        // Ledger of individual payments. amountPaid stays the source of truth for
+        // totals; orders created before the ledger existed may have amountPaid
+        // greater than the sum of these entries.
+        payments: {
+            type: [paymentSchema],
+            default: [],
+        },
         paymentStatus: {
             type: String,
             enum: Object.values(PaymentStatus),
@@ -101,6 +125,10 @@ const orderSchema = new Schema<IOrder>(
         styleId: {
             type: String,
             ref: 'Style',
+            default: null,
+        },
+        proformaId: {
+            type: String,
             default: null,
         },
         organizationId: {

@@ -5,6 +5,7 @@ import authMiddleware from '../middlewares/auth.middleware';
 import { organizationMiddleware } from '../middlewares/organization.middleware';
 import { requireAdmin } from '../middlewares/role.middleware';
 import validate from '../middlewares/validate.middleware';
+import { PaymentMethod } from '../types';
 
 
 
@@ -38,6 +39,10 @@ router.post(
             .isString()
             .isLength({ max: 100 })
             .withMessage('Cloth size must be a string of at most 100 characters'),
+        body('paymentMethod')
+            .optional({ values: 'falsy' })
+            .isIn(Object.values(PaymentMethod))
+            .withMessage('Invalid payment method'),
         validate,
     ],
     orderController.createOrder
@@ -116,11 +121,27 @@ router.patch(
 router.patch(
     '/:id/payment',
     [
-        body('amount').isNumeric().withMessage('Amount must be a number'),
+        body('amount')
+            .isFloat({ gt: 0 })
+            .withMessage('Amount must be a number greater than zero'),
+        body('method')
+            .optional({ values: 'falsy' })
+            .isIn(Object.values(PaymentMethod))
+            .withMessage('Invalid payment method'),
+        body('reference').optional({ values: 'null' }).isString().isLength({ max: 100 }),
+        body('note').optional({ values: 'null' }).isString().isLength({ max: 500 }),
+        body('paidAt').optional({ values: 'falsy' }).isISO8601().withMessage('Invalid payment date'),
         validate,
     ],
     orderController.recordPayment
 );
+
+/**
+ * @route   DELETE /api/v1/orders/:id/payments/:paymentId
+ * @desc    Remove a recorded payment (entered by mistake)
+ * @access  Private (Admin Only)
+ */
+router.delete('/:id/payments/:paymentId', requireAdmin, orderController.deletePayment);
 
 /**
  * @route   DELETE /api/v1/orders/:id
