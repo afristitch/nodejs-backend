@@ -28,7 +28,7 @@ router.post(
         body('amount').isNumeric().withMessage('Amount must be a number'),
         body('status')
             .optional({ values: 'falsy' })
-            .isIn(['pending', 'in-progress', 'fitting', 'completed', 'delivered'])
+            .isIn(['pending', 'in-progress', 'fitting', 'completed', 'delivered', 'cancelled'])
             .withMessage('Invalid status'),
         body('clothImageUrl')
             .optional({ values: 'falsy' })
@@ -81,7 +81,7 @@ router.put(
         body('amount').optional().isNumeric().withMessage('Amount must be a number'),
         body('status')
             .optional({ values: 'falsy' })
-            .isIn(['pending', 'in-progress', 'fitting', 'completed', 'delivered'])
+            .isIn(['pending', 'in-progress', 'fitting', 'completed', 'delivered', 'cancelled'])
             .withMessage('Invalid status'),
         body('clothImageUrl')
             .optional({ values: 'falsy' })
@@ -106,7 +106,7 @@ router.patch(
     '/:id/status',
     [
         body('status')
-            .isIn(['pending', 'in-progress', 'fitting', 'completed', 'delivered'])
+            .isIn(['pending', 'in-progress', 'fitting', 'completed', 'delivered', 'cancelled'])
             .withMessage('Invalid status'),
         validate,
     ],
