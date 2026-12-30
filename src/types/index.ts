@@ -18,6 +18,7 @@ export enum OrderStatus {
     FITTING = 'fitting',
     COMPLETED = 'completed',
     DELIVERED = 'delivered',
+    CANCELLED = 'cancelled',
 }
 
 /**
@@ -269,7 +270,7 @@ export interface IOrder {
         status?: OrderStatus;
     }[];
     status: OrderStatus;
-    priority?: 'low' | 'medium' | 'high';
+    priority?: 'low' | 'medium' | 'high' | 'urgent';
     orderType?: 'single' | 'bulk';
     assignedToId?: string;
     amount: number;
